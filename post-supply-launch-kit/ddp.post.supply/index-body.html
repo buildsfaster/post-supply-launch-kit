@@ -1121,7 +1121,7 @@ function applyDest(k){var d=destOf(k);$("#cTax").value=d.rate;calcBasis=d.basis;
 function saveCalc(){var o={d:calcDest,p:calcProd,u:calcUnit,b:calcBasis,tb:calcTB,r:$("#cResell").checked};CF.forEach(function(id){o[id]=$("#"+id).value});set("l","ps.calc",JSON.stringify(o))}
 function initCalc(){var o=null;try{o=JSON.parse(get("l","ps.calc")||"null")}catch(e){}
   var qp=null;try{qp=new URLSearchParams(location.search)}catch(e){}
-  if(qp&&qp.get("dest")&&destOf(qp.get("dest"))){var d0=destOf(qp.get("dest"));o={d:d0.k,p:qp.get("prod")||calcProd,u:qp.get("unit")||"0",b:qp.get("db")||d0.basis,tb:qp.get("tb")||d0.tb,r:qp.get("resell")==="1",cTax:qp.get("tax")||String(d0.rate)};for(var pk in PMAP){if(pk==="tax")continue;var pv=qp.get(pk);o[PMAP[pk]]=pv!==null?pv:(CDEF[PMAP[pk]]||"")}}
+  if(qp&&qp.get("dest")&&destOf(qp.get("dest"))){var d0=destOf(qp.get("dest"));o={d:d0.k,p:qp.get("prod")||calcProd,u:qp.get("unit")||"0",b:qp.get("db")||d0.basis,tb:qp.get("tb")||d0.tb,r:qp.get("resell")==="1",cTax:qp.has("tax")?qp.get("tax"):String(d0.rate)};for(var pk in PMAP){if(pk==="tax")continue;var pv=qp.get(pk);o[PMAP[pk]]=pv!==null?pv:(CDEF[PMAP[pk]]||"")}}
   if(o&&destOf(o.d)){calcDest=o.d;calcUnit=o.u||"0";if(o.p&&PROD_KEYS.indexOf(o.p)>-1)calcProd=o.p;CF.forEach(function(id){if(o[id]!==undefined)$("#"+id).value=o[id]});$("#cTax").value=o.cTax;calcBasis=o.b;calcTB=o.tb;$("#cResell").checked=o.r===true;seg("#cBasis",calcBasis);seg("#cTaxBasis",calcTB)}
   else{calcDest=(S.dest&&S.dest!=="XX"&&destOf(S.dest))?S.dest:"PR";applyDest(calcDest)}}
 function perU(v){if(v>0&&v<0.01)return "<$0.01";return money2(v)}
@@ -1258,7 +1258,8 @@ $(".calc-in").addEventListener("input",function(){maybeHint();track("calc_first_
 /* Share a link that reopens with these numbers */
 var PMAP={fob:"cFobU",units:"cPerCont",cont:"cConts",fr:"cFrCont",ins:"cIns",duty:"cDuty",tax:"cTax",broker:"cBroker",port:"cPort",inland:"cInland",other:"cOther",cur:"cCur",sell:"cSell",target:"cTarget"};
 function shareURL(){var q=new URLSearchParams();q.set("dest",calcDest);q.set("prod",calcProd);q.set("unit",calcUnit);q.set("db",calcBasis);q.set("tb",calcTB);q.set("resell",$("#cResell").checked?"1":"0");q.set("lang",lang);
-  for(var k in PMAP){var v=$("#"+PMAP[k]).value;if(v!=="")q.set(k,v)}var base=/^https?:/.test(location.protocol)&&location.hostname.indexOf("post.supply")>-1?location.origin+location.pathname:"https://ddp.post.supply/";return base+"?"+q.toString()}
+  // Keep empty values explicit so old defaults only apply when a key is absent.
+  for(var k in PMAP){q.set(k,$("#"+PMAP[k]).value)}var base=/^https?:/.test(location.protocol)&&location.hostname.indexOf("post.supply")>-1?location.origin+location.pathname:"https://ddp.post.supply/";return base+"?"+q.toString()}
 $("#cLink").addEventListener("click",function(){var b=this,txt=shareURL(),done=function(){track("link_copied");var s=b.firstElementChild;s.textContent=t("linkCopied");buzz();setTimeout(function(){s.textContent=t("copyLink")},1600)};
   try{navigator.clipboard.writeText(txt).then(done,fb)}catch(e){fb()}
   function fb(){var ta=document.createElement("textarea");ta.value=txt;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();try{document.execCommand("copy")}catch(_){}document.body.removeChild(ta);done()}});
