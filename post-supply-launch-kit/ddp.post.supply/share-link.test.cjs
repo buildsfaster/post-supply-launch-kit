@@ -1,0 +1,85 @@
+// Run from any directory: node --test path/to/share-link.test.cjs
+'use strict';
+
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const {test} = require('node:test');
+const {runInNewContext} = require('node:vm');
+
+const html = readFileSync(process.env.DDP_HTML || join(__dirname, 'index-body.html'), 'utf8');
+
+function section(start, end) {
+  const a = html.indexOf(start);
+  const b = html.indexOf(end, a + start.length);
+  assert.ok(a >= 0 && b > a, 'Calculator source boundary changed: ' + start);
+  return html.slice(a, b);
+}
+
+// The calculator is inline in HTML. Run its real restore, share and total logic;
+// only the surrounding UI, browser storage and translated labels are stubbed.
+const calculator = [
+  ...['DEST', 'PROD_KEYS', 'PMAP'].map(name => {
+    const line = html.split('\n').find(s => s.startsWith('var ' + name + '='));
+    assert.ok(line, 'Missing calculator setting: ' + name);
+    return line;
+  }),
+  section('var calcDest=', 'function perU'),
+  section('function calc(){', 'var CURRENCY='),
+  section('function shareURL(){', '$("#cLink").addEventListener'),
+  'initCalc(); ({calc, shareURL, result: () => last});',
+].join('\n');
+
+function fresh(search = '') {
+  const nodes = new Map();
+  const $ = id => {
+    if (!nodes.has(id)) nodes.set(id, {
+      value: '', hidden: true, dataset: {}, style: {setProperty() {}},
+      classList: {toggle() {}}, addEventListener() {}, setAttribute() {},
+    });
+    return nodes.get(id);
+  };
+  const app = runInNewContext(calculator, {
+    $, $$: () => [], get: () => null, set() {},
+    location: new URL('https://ddp.post.supply/' + search),
+    URLSearchParams, S: {}, T: {en: {}}, lang: 'es', reduced: true, last: {},
+    t: () => 'label', contsTxt: String, perU: String, showDelta() {}, summaryText: () => '',
+  });
+  return {app, $};
+}
+
+const fixture = {
+  cFobU: '12', cPerCont: '200', cConts: '1', cFrCont: '600', cIns: '1',
+  cDuty: '5', cTax: '4', cBroker: '100', cPort: '150', cInland: '200', cOther: '20',
+};
+
+for (const [name, overrides, perSheet, reseller = false] of [
+  ['complete estimate', {}, '18.77'],
+  ['reseller estimate', {}, '18.29', true],
+  ['blank broker', {cBroker: ''}, '18.27'],
+  ['blank tax', {cTax: ''}, '18.29'],
+  ['both blank', {cBroker: '', cTax: ''}, '17.79'],
+  ['explicit zero broker', {cBroker: '0'}, '18.27'],
+  ['explicit zero tax', {cTax: '0'}, '18.29'],
+]) {
+  test(name + ' survives a Share Link round trip', () => {
+    const sender = fresh();
+    const inputs = {...fixture, ...overrides};
+    for (const [id, value] of Object.entries(inputs)) sender.$('#' + id).value = value;
+    sender.$('#cResell').checked = reseller;
+    sender.app.calc();
+    const recipient = fresh(new URL(sender.app.shareURL()).search);
+    recipient.app.calc();
+    assert.equal(sender.app.result().per.toFixed(2), perSheet);
+    assert.equal(recipient.app.result().per.toFixed(2), perSheet);
+    assert.equal(recipient.$('#cBroker').value, inputs.cBroker);
+    assert.equal(recipient.$('#cTax').value, inputs.cTax);
+    if (reseller) assert.equal(Math.round(recipient.app.result().cash), 3754);
+  });
+}
+
+test('old links without broker or tax still get legacy defaults', () => {
+  const { $ } = fresh('?dest=PR');
+  assert.equal($('#cBroker').value, '350');
+  assert.equal($('#cTax').value, '10.5');
+});
