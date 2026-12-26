@@ -30,7 +30,7 @@ const calculator = [
   'initCalc(); ({calc, shareURL, result: () => last});',
 ].join('\n');
 
-function fresh(search = '') {
+function fresh(search = '', saved = null) {
   const nodes = new Map();
   const $ = id => {
     if (!nodes.has(id)) nodes.set(id, {
@@ -40,7 +40,7 @@ function fresh(search = '') {
     return nodes.get(id);
   };
   const app = runInNewContext(calculator, {
-    $, $$: () => [], get: () => null, set() {},
+    $, $$: () => [], get: () => saved === null ? null : JSON.stringify(saved), set() {},
     location: new URL('https://ddp.post.supply/' + search),
     URLSearchParams, S: {}, T: {en: {}}, lang: 'es', reduced: true, last: {},
     t: () => 'label', contsTxt: String, perU: String, showDelta() {}, summaryText: () => '',
@@ -82,4 +82,51 @@ test('old links without broker or tax still get legacy defaults', () => {
   const { $ } = fresh('?dest=PR');
   assert.equal($('#cBroker').value, '350');
   assert.equal($('#cTax').value, '10.5');
+});
+
+const mappedInputs = {
+  fob: 'cFobU', units: 'cPerCont', cont: 'cConts', fr: 'cFrCont',
+  ins: 'cIns', duty: 'cDuty', tax: 'cTax', broker: 'cBroker', port: 'cPort',
+  inland: 'cInland', other: 'cOther', cur: 'cCur', sell: 'cSell', target: 'cTarget',
+};
+const allInputs = {...fixture, cCur: '25', cSell: '28', cTarget: '20'};
+
+// The serializer handles every mapped input, not only the two fees that
+// initially exposed the regression. Blank and zero must remain distinct.
+for (const [key, id] of Object.entries(mappedInputs)) {
+  for (const value of ['', '0']) {
+    test(key + ' preserves ' + (value === '' ? 'blank' : 'zero'), () => {
+      const sender = fresh();
+      const inputs = {...allInputs, [id]: value};
+      for (const [field, val] of Object.entries(inputs)) sender.$('#' + field).value = val;
+      sender.app.calc();
+      const url = new URL(sender.app.shareURL());
+      assert.equal(url.searchParams.get(key), value);
+      const recipient = fresh(url.search);
+      recipient.app.calc();
+      for (const [field, val] of Object.entries(inputs)) {
+        assert.equal(recipient.$('#' + field).value, val, field);
+      }
+      for (const output of ['q', 'ddp', 'cash', 'per']) {
+        assert.equal(recipient.app.result()[output], sender.app.result()[output], output);
+      }
+    });
+  }
+}
+
+test('a shared estimate overrides unrelated saved calculator state', () => {
+  const sender = fresh();
+  const inputs = {...allInputs, cBroker: '', cTax: '0'};
+  for (const [field, val] of Object.entries(inputs)) sender.$('#' + field).value = val;
+  sender.$('#cResell').checked = true;
+  sender.app.calc();
+  const saved = {d: 'DO', p: 'interior-doors', u: '2', b: 'CIF', tb: 'CIFD',
+    r: false, cFobU: '99', cBroker: '800', cTax: '18'};
+  const recipient = fresh(new URL(sender.app.shareURL()).search, saved);
+  recipient.app.calc();
+  assert.equal(recipient.$('#cBroker').value, '');
+  assert.equal(recipient.$('#cTax').value, '0');
+  assert.equal(recipient.$('#cResell').checked, true);
+  assert.equal(recipient.app.result().per, sender.app.result().per);
+  assert.equal(recipient.app.result().cash, sender.app.result().cash);
 });
