@@ -22,6 +22,7 @@ const fixture = {
 };
 const fields = Object.keys(fixture);
 const variants = [
+  { name: 'decimal comma price', overrides: { cFobU: '12,50', cPerCont: '1,000' }, per: '$14.88', total: '$14,885', params: { fob: '12,50', units: '1,000' } },
   { name: 'complete quote', overrides: {}, per: '$18.77', total: '$3,754' },
   { name: 'reseller certificate', overrides: {}, resell: true, per: '$18.29', total: '$3,658', cash: '$3,754' },
   { name: 'blank broker', overrides: { cBroker: '' }, per: '$18.27', total: '$3,654', params: { broker: '' } },
@@ -99,6 +100,7 @@ test('DDP share links preserve the quote through real browser clipboard and navi
           assert.deepEqual(senderValues, { ...fixture, ...variant.overrides });
           const expected = await rendered(page, variant);
           assert.equal(expected.cashVisible, !!variant.resell);
+          if (variant.name === 'decimal comma price') assert.equal(await page.locator('#oGoods').textContent(), '$12,500');
 
           await page.evaluate(() => navigator.clipboard.writeText(''));
           await page.locator('#cLink').click();
@@ -119,6 +121,7 @@ test('DDP share links preserve the quote through real browser clipboard and navi
           assert.equal(await reopened.locator('#cProd').inputValue(), 'pvc-panel');
           assert.equal(await reopened.locator('#cResell').isChecked(), !!variant.resell);
           assert.deepEqual(await rendered(reopened, variant), expected);
+          if (variant.name === 'decimal comma price') assert.equal(await reopened.locator('#oGoods').textContent(), '$12,500');
           assert.deepEqual(errors, []);
         } finally {
           await Promise.all([sender.close(), recipient.close()]);
