@@ -130,3 +130,46 @@ test('a shared estimate overrides unrelated saved calculator state', () => {
   assert.equal(recipient.app.result().per, sender.app.result().per);
   assert.equal(recipient.app.result().cash, sender.app.result().cash);
 });
+
+// Spanish mobile keyboards and copied price lists may use decimal commas.
+// Verify the goods subtotal and quote after sharing, not just parsing alone.
+for (const [name, price, quantity, expectedGoods] of [
+  ['decimal comma', '12,50', '1,000', 12500],
+  ['single decimal comma', '12,5', '1000', 12500],
+  ['leading decimal comma', ',5', '1000', 500],
+  ['fractional price', '0,125', '1000', 125],
+  ['continental grouping', '1.234,56', '1000', 1234560],
+  ['US grouping and decimal', '1,234.56', '1000', 1234560],
+  ['US grouped integer', '1,234', '1000', 1234000],
+  ['multiple US groups', '1,234,567', '1', 1234567],
+  ['US decimal', '12.50', '1000', 12500],
+]) {
+  test(name + ' produces the intended goods subtotal after sharing', () => {
+    const sender = fresh();
+    for (const [field, value] of Object.entries({
+      ...fixture, cFobU: price, cPerCont: quantity,
+    })) sender.$('#' + field).value = value;
+    sender.app.calc();
+    const recipient = fresh(new URL(sender.app.shareURL()).search);
+    recipient.app.calc();
+    assert.equal(sender.app.result().goods, expectedGoods);
+    assert.equal(recipient.app.result().goods, expectedGoods);
+    assert.equal(recipient.$('#cFobU').value, price);
+    assert.equal(recipient.$('#cPerCont').value, quantity);
+    assert.equal(recipient.app.result().ddp, sender.app.result().ddp);
+  });
+}
+
+test('decimal comma freight and tax preserve the intended amounts', () => {
+  const sender = fresh();
+  const inputs = {...fixture, cFrCont: '1.234,56', cTax: '4,5'};
+  for (const [field, value] of Object.entries(inputs)) sender.$('#' + field).value = value;
+  sender.app.calc();
+  const recipient = fresh(new URL(sender.app.shareURL()).search);
+  recipient.app.calc();
+  for (const app of [sender.app, recipient.app]) {
+    assert.equal(app.result().fr, 1234.56);
+    assert.equal(app.result().tax, 108);
+  }
+  assert.equal(recipient.app.result().ddp, sender.app.result().ddp);
+});
