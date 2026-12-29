@@ -1122,7 +1122,27 @@ function num(id){
 }
 function money(v){return (v<0?"-$":"$")+Math.abs(Math.round(v)).toLocaleString("en-US")}
 function money2(v){return (v<0?"-$":"$")+Math.abs(v).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})}
-function tween(id,to,f2){var el=$(id),from=shown[id]===undefined?to:shown[id];shown[id]=to;if(reduced||from===to){el.textContent=f2?money2(to):money(to);return}var t0=performance.now();(function step(now){var p=Math.min(1,(now-t0)/250),e=1-Math.pow(1-p,3),v=from+(to-from)*e;el.textContent=f2?money2(v):money(v);if(p<1)requestAnimationFrame(step)})(t0)}
+var activeTweens={};
+function tween(id,to,f2){
+  var el=$(id),from=shown[id],active=activeTweens[id];
+  function draw(v){shown[id]=v;el.textContent=f2?money2(v):money(v)}
+  if(reduced||from===undefined||from===to){
+    if(active){cancelAnimationFrame(active.frame);delete activeTweens[id]}
+    draw(to);return;
+  }
+  if(active&&active.to===to)return;
+  // Keep at most one frame loop per amount, starting from what is displayed.
+  if(active)cancelAnimationFrame(active.frame);
+  var t0=performance.now(),a={to:to,frame:null};
+  activeTweens[id]=a;
+  function step(now){
+    if(activeTweens[id]!==a)return;
+    var p=Math.max(0,Math.min(1,(now-t0)/250)),e=1-Math.pow(1-p,3);
+    draw(p===1?to:from+(to-from)*e);
+    if(p<1)a.frame=requestAnimationFrame(step);else delete activeTweens[id];
+  }
+  a.frame=requestAnimationFrame(step);
+}
 function destOf(k){return DEST.filter(function(x){return x.k===k})[0]}
 function seg(id,v){var bs=$$(id+" button"),el=$(id);bs.forEach(function(b,i){var on=b.dataset.v===String(v);b.setAttribute("aria-pressed",on);if(on)el.style.setProperty("--i",i)});el.style.setProperty("--n",bs.length)}
 function applyDest(k){var d=destOf(k);$("#cTax").value=d.rate;calcBasis=d.basis;calcTB=d.tb;seg("#cBasis",calcBasis);seg("#cTaxBasis",calcTB)}
