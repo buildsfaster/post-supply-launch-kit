@@ -65,9 +65,9 @@ test('DDP share links preserve the quote through real browser clipboard and navi
   });
   t.after(() => browser.close());
 
-  async function context(viewport) {
-    // Respect reduced-motion preference so independent number tweens cannot race.
-    const ctx = await browser.newContext({ viewport, reducedMotion: 'reduce', permissions: ['clipboard-read', 'clipboard-write'], serviceWorkers: 'block' });
+  async function context(viewport, reducedMotion = 'reduce') {
+    // Most quote assertions use reduced motion; the burst case tests animation.
+    const ctx = await browser.newContext({ viewport, reducedMotion, permissions: ['clipboard-read', 'clipboard-write'], serviceWorkers: 'block' });
     await ctx.route('**/*', route => new URL(route.request().url()).origin === origin
       ? route.continue() : route.abort());
     return ctx;
@@ -128,6 +128,51 @@ test('DDP share links preserve the quote through real browser clipboard and navi
         }
       });
     }
+    await t.test(lang + ': rapid edits only animate the latest quote', async () => {
+      const ctx = await context(viewport, 'no-preference');
+      try {
+        const page = await ctx.newPage();
+        const errors = [];
+        page.on('pageerror', e => errors.push(e.message));
+        await page.goto(origin + '/?dest=PR&prod=pvc-panel&lang=' + lang +
+          '&fob=12&units=200&cont=1&fr=600&ins=1&duty=5&tax=4&broker=100&port=150&inland=200&other=20');
+        await rendered(page, { per: '$18.77', total: '$3,754' });
+        const frames = await page.evaluate(() => {
+          // Instrument real browser frame scheduling only during a synthetic
+          // burst of edits. No production traffic or app source changes.
+          const request = window.requestAnimationFrame.bind(window);
+          const cancel = window.cancelAnimationFrame.bind(window);
+          const pending = new Set();
+          let peak = 0;
+          window.requestAnimationFrame = callback => {
+            const id = request(time => {
+              pending.delete(id);
+              callback(time);
+            });
+            pending.add(id);
+            peak = Math.max(peak, pending.size);
+            return id;
+          };
+          window.cancelAnimationFrame = id => { pending.delete(id); cancel(id); };
+          const input = document.querySelector('#cFobU');
+          for (let price = 13; price <= 52; price++) {
+            input.value = String(price);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+          return { peak, pending: pending.size };
+        });
+        // There are 15 independently animated numeric outputs; rapid changes
+        // must not stack more than one frame loop for any of them.
+        t.diagnostic(lang + ': 40 edits, peak pending frames=' + frames.peak);
+        assert.ok(frames.peak <= 15, 'overlapping numeric frames: ' + frames.peak);
+        assert.ok(frames.pending > 0, 'normal-motion animations should run');
+        await rendered(page, { per: '$62.83', total: '$12,565' });
+        assert.equal(await page.locator('#oGoods').textContent(), '$10,400');
+        assert.deepEqual(errors, []);
+      } finally {
+        await ctx.close();
+      }
+    });
     await t.test(lang + ': legacy sparse link keeps defaults', async () => {
       const ctx = await context(viewport);
       try {
