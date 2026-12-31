@@ -1150,7 +1150,7 @@ function saveCalc(){var o={d:calcDest,p:calcProd,u:calcUnit,b:calcBasis,tb:calcT
 function initCalc(){var o=null;try{o=JSON.parse(get("l","ps.calc")||"null")}catch(e){}
   var qp=null;try{qp=new URLSearchParams(location.search)}catch(e){}
   if(qp&&qp.get("dest")&&destOf(qp.get("dest"))){var d0=destOf(qp.get("dest"));o={d:d0.k,p:qp.get("prod")||calcProd,u:qp.get("unit")||"0",b:qp.get("db")||d0.basis,tb:qp.get("tb")||d0.tb,r:qp.get("resell")==="1",cTax:qp.has("tax")?qp.get("tax"):String(d0.rate)};for(var pk in PMAP){if(pk==="tax")continue;var pv=qp.get(pk);o[PMAP[pk]]=pv!==null?pv:(CDEF[PMAP[pk]]||"")}}
-  if(o&&destOf(o.d)){calcDest=o.d;calcUnit=o.u||"0";if(o.p&&PROD_KEYS.indexOf(o.p)>-1)calcProd=o.p;CF.forEach(function(id){if(o[id]!==undefined)$("#"+id).value=o[id]});$("#cTax").value=o.cTax;calcBasis=o.b;calcTB=o.tb;$("#cResell").checked=o.r===true;seg("#cBasis",calcBasis);seg("#cTaxBasis",calcTB)}
+  if(o&&destOf(o.d)){calcDest=o.d;calcUnit=o.u||"0";if(o.p&&PROD_KEYS.indexOf(o.p)>-1)calcProd=o.p;CF.forEach(function(id){if(o[id]!==undefined)$("#"+id).value=o[id]});$("#cTax").value=o.cTax;calcBasis=(o.b==="FOB"||o.b==="CIF")?o.b:destOf(calcDest).basis;calcTB=(o.tb==="FOB"||o.tb==="CIFD")?o.tb:destOf(calcDest).tb;$("#cResell").checked=o.r===true;seg("#cBasis",calcBasis);seg("#cTaxBasis",calcTB)}
   else{calcDest=(S.dest&&S.dest!=="XX"&&destOf(S.dest))?S.dest:"PR";applyDest(calcDest)}}
 function perU(v){if(v>0&&v<0.01)return "<$0.01";return money2(v)}
 var last={},prevPer=null,deltaT=null;
