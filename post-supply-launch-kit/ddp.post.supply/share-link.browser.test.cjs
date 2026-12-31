@@ -173,6 +173,38 @@ test('DDP share links preserve the quote through real browser clipboard and navi
         await ctx.close();
       }
     });
+    for (const legacyStorage of [false, true]) {
+      await t.test(lang + ': ' + (legacyStorage ? 'old saved' : 'malformed shared') + ' quote restores valid basis', async () => {
+        const ctx = await context(viewport);
+        try {
+          const page = await ctx.newPage();
+          const errors = [];
+          page.on('pageerror', e => errors.push(e.message));
+          if (legacyStorage) {
+            await page.addInitScript(saved => {
+              localStorage.setItem('ps.calc', JSON.stringify(saved));
+            }, { d: 'PR', p: 'pvc-panel', u: '0', r: false, ...fixture });
+            await page.goto(origin + '/?lang=' + lang);
+          } else {
+            await page.goto(origin + '/?dest=PR&prod=pvc-panel&lang=' + lang +
+              '&fob=12&units=200&cont=1&fr=600&ins=1&duty=5&tax=4&broker=100&port=150&inland=200&other=20&db=CIFD&tb=CIF');
+          }
+          assert.equal(await page.locator('#oPer').textContent(), '$18.77');
+          await rendered(page, { per: '$18.77', total: '$3,754' });
+          assert.equal(await page.locator('#cBasis button[data-v=FOB]').getAttribute('aria-pressed'), 'true');
+          assert.equal(await page.locator('#cTaxBasis button[data-v=FOB]').getAttribute('aria-pressed'), 'true');
+          await page.evaluate(() => navigator.clipboard.writeText(''));
+          await page.locator('#cLink').click();
+          await page.waitForFunction(async () => (await navigator.clipboard.readText()).startsWith('https://'));
+          const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
+          assert.equal(link.searchParams.get('db'), 'FOB');
+          assert.equal(link.searchParams.get('tb'), 'FOB');
+          assert.deepEqual(errors, []);
+        } finally {
+          await ctx.close();
+        }
+      });
+    }
     await t.test(lang + ': legacy sparse link keeps defaults', async () => {
       const ctx = await context(viewport);
       try {
