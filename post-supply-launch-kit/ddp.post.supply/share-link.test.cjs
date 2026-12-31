@@ -173,3 +173,50 @@ test('decimal comma freight and tax preserve the intended amounts', () => {
   }
   assert.equal(recipient.app.result().ddp, sender.app.result().ddp);
 });
+
+// A truncated, older or manually edited shared quote must not silently
+// turn an unsupported duty/tax basis into the calculator's else branch.
+const basisQuery = 'prod=pvc-panel&fob=12&units=200&cont=1&fr=600&ins=1&duty=5&tax=4&broker=100&port=150&inland=200&other=20';
+function assertBasis(app, expectedDb, expectedTb) {
+  const url = new URL(app.shareURL());
+  assert.equal(url.searchParams.get('db'), expectedDb);
+  assert.equal(url.searchParams.get('tb'), expectedTb);
+}
+for (const [name, dest, basis, expectedDb, expectedTb] of [
+  ['invalid PR basis', 'PR', '&db=invalid&tb=invalid', 'FOB', 'FOB'],
+  ['swapped basis names', 'PR', '&db=CIFD&tb=CIF', 'FOB', 'FOB'],
+  ['missing basis metadata', 'PR', '', 'FOB', 'FOB'],
+  ['invalid DO basis', 'DO', '&db=invalid&tb=invalid', 'CIF', 'CIFD'],
+  ['valid custom duty basis', 'XX', '&db=FOB&tb=invalid', 'FOB', 'CIFD'],
+  ['valid custom tax basis', 'XX', '&db=invalid&tb=FOB', 'CIF', 'FOB'],
+  ['valid custom basis pair', 'XX', '&db=FOB&tb=FOB', 'FOB', 'FOB'],
+  ['valid explicit CIF basis on earlier PR link', 'PR', '&db=CIF&tb=CIFD', 'CIF', 'CIFD'],
+]) {
+  test(name + ' restores supported basis and matching arithmetic', () => {
+    const prefix = '?dest=' + dest + '&' + basisQuery;
+    const restored = fresh(prefix + basis);
+    const expected = fresh(prefix + '&db=' + expectedDb + '&tb=' + expectedTb);
+    restored.app.calc();
+    expected.app.calc();
+    assertBasis(restored.app, expectedDb, expectedTb);
+    for (const field of ['duty', 'tax', 'ddp', 'per']) {
+      assert.equal(restored.app.result()[field], expected.app.result()[field], field);
+    }
+  });
+}
+
+for (const [name, overrides] of [
+  ['older saved quote without basis keys', {}],
+  ['saved quote with invalid keys', {b: 'unknown', tb: 'CIF'}],
+  ['saved quote with empty keys', {b: '', tb: ''}],
+]) {
+  test(name + ' uses current destination defaults', () => {
+    const saved = {d: 'PR', p: 'pvc-panel', u: '0', r: false, ...fixture, ...overrides};
+    const restored = fresh('', saved);
+    restored.app.calc();
+    assertBasis(restored.app, 'FOB', 'FOB');
+    assert.equal(restored.app.result().duty, 120);
+    assert.equal(restored.app.result().tax, 96);
+    assert.equal(restored.app.result().per.toFixed(2), '18.77');
+  });
+}
