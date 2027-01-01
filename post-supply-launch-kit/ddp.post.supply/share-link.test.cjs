@@ -27,7 +27,8 @@ const calculator = [
   section('var calcDest=', 'function perU'),
   section('function calc(){', 'var CURRENCY='),
   section('function shareURL(){', '$("#cLink").addEventListener'),
-  'initCalc(); ({calc, shareURL, result: () => last});',
+  html.split('\n').find(line => line.startsWith('$("#cReset").addEventListener')),
+  'initCalc(); ({calc, shareURL, reset: () => $("#cReset").listeners.click(), result: () => last});',
 ].join('\n');
 
 function fresh(search = '', saved = null) {
@@ -35,7 +36,7 @@ function fresh(search = '', saved = null) {
   const $ = id => {
     if (!nodes.has(id)) nodes.set(id, {
       value: '', hidden: true, dataset: {}, style: {setProperty() {}},
-      classList: {toggle() {}}, addEventListener() {}, setAttribute() {},
+      classList: {toggle() {}}, listeners: {}, addEventListener(type, handler) {this.listeners[type] = handler}, setAttribute() {},
     });
     return nodes.get(id);
   };
@@ -218,5 +219,31 @@ for (const [name, overrides] of [
     assert.equal(restored.app.result().duty, 120);
     assert.equal(restored.app.result().tax, 96);
     assert.equal(restored.app.result().per.toFixed(2), '18.77');
+  });
+}
+
+// Reset is a new estimate, not the historical sample used only for sparse links.
+// Test the actual reset click listener and then reopen the copied query.
+for (const [dest, rate] of [['PR', '10.5'], ['DO', '18'], ['XX', '0']]) {
+  test(dest + ' reset clears quote inputs while retaining destination and product', () => {
+    const sender = fresh('?dest=' + dest + '&prod=pvc-panel&db=FOB&tb=FOB');
+    for (const [id, value] of Object.entries(allInputs)) sender.$('#' + id).value = value;
+    sender.$('#cResell').checked = true;
+    sender.app.calc();
+    sender.app.reset();
+    const link = new URL(sender.app.shareURL());
+    assert.equal(link.searchParams.get('dest'), dest);
+    assert.equal(link.searchParams.get('prod'), 'pvc-panel');
+    assert.equal(link.searchParams.get('resell'), '0');
+    const recipient = fresh(link.search);
+    recipient.app.calc();
+    for (const [key, id] of Object.entries(mappedInputs)) {
+      const expected = id === 'cConts' ? '1' : id === 'cTax' ? rate : '';
+      assert.equal(String(sender.$('#' + id).value), expected, id);
+      assert.equal(link.searchParams.get(key), expected, key);
+      assert.equal(String(recipient.$('#' + id).value), expected, id + ' reopened');
+    }
+    assert.equal(sender.app.result().goods, 0);
+    assert.equal(recipient.app.result().goods, 0);
   });
 }
