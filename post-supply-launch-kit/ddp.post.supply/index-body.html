@@ -1247,7 +1247,7 @@ $("#cResell").addEventListener("change",function(){buzz()});
 $("#cDest").addEventListener("change",function(e){calcDest=e.target.value;track("dest_changed");applyDest(calcDest);if(calcDest==="XX"&&$("#rulesWrap").hidden)$("#rulesBtn").click();calc()});
 $("#cProd").addEventListener("change",function(e){calcProd=e.target.value;var u=PS_CONFIG.prodUnit[calcProd];if(u!==null&&u!==undefined){calcUnit=u}var dp=PS_CONFIG.dutyPreset[calcProd];if(typeof dp==="number")$("#cDuty").value=dp;track("product_changed",{product:calcProd});buzz();calc()});
 
-$("#cReset").addEventListener("click",function(){CF.forEach(function(id){if(CDEF[id]!==undefined)$("#"+id).value=CDEF[id]});$("#cResell").checked=false;applyDest(calcDest);calc()});
+$("#cReset").addEventListener("click",function(){CF.forEach(function(id){$("#"+id).value=id==="cConts"?"1":""});$("#cResell").checked=false;applyDest(calcDest);calc()});
 $("#cCopy").addEventListener("click",function(){var b=this,txt=summaryText(),done=function(){track("breakdown_copied");var s=b.firstElementChild;s.textContent=t("copied");buzz();setTimeout(function(){s.textContent=t("copy")},1600)};
   try{navigator.clipboard.writeText(txt).then(done,function(){fallback()})}catch(e){fallback()}
   function fallback(){var ta=document.createElement("textarea");ta.value=txt;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();try{document.execCommand("copy")}catch(_){}document.body.removeChild(ta);done()}});
