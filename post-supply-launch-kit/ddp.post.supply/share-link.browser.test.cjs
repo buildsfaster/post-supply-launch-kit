@@ -205,6 +205,56 @@ test('DDP share links preserve the quote through real browser clipboard and navi
         }
       });
     }
+    await t.test(lang + ': reset clears prior estimate instead of inventing values', async () => {
+      const sender = await context(viewport);
+      const recipient = await context(viewport);
+      try {
+        const page = await sender.newPage();
+        const errors = [];
+        page.on('pageerror', e => errors.push(e.message));
+        await page.goto(origin + '/?lang=' + lang);
+        const dest = lang === 'es' ? 'PR' : 'DO';
+        await page.locator('#cDest').selectOption(dest);
+        await page.locator('#cProd').selectOption('pvc-panel');
+        const initial = await page.evaluate(ids => Object.fromEntries(ids.map(id =>
+          [id, document.getElementById(id).value])), fields);
+        assert.equal(initial.cFobU, '');
+        assert.equal(initial.cFrCont, '');
+        assert.equal(initial.cBroker, '');
+        for (const [id, value] of Object.entries({ ...fixture, cCur: '25', cSell: '28', cTarget: '20' })) {
+          await page.locator('#' + id).evaluate((el, value) => {
+            el.value = value;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+          }, value);
+        }
+        await page.locator('#cResell').check();
+        await page.locator('#cReset').click();
+        const reset = await page.evaluate(ids => Object.fromEntries(ids.map(id =>
+          [id, document.getElementById(id).value])), fields);
+        assert.deepEqual(reset, initial);
+        assert.equal(await page.locator('#cResell').isChecked(), false);
+        assert.equal(await page.locator('#cDest').inputValue(), dest);
+        assert.equal(await page.locator('#cProd').inputValue(), 'pvc-panel');
+        assert.equal(await page.locator('#oGoods').textContent(), '$0');
+
+        await page.evaluate(() => navigator.clipboard.writeText(''));
+        await page.locator('#cLink').click();
+        await page.waitForFunction(async () => (await navigator.clipboard.readText()).startsWith('https://'));
+        const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
+        assert.equal(link.searchParams.get('fob'), '');
+        assert.equal(link.searchParams.get('broker'), '');
+        const reopened = await recipient.newPage();
+        reopened.on('pageerror', e => errors.push(e.message));
+        await reopened.goto(origin + '/' + link.search);
+        const restored = await reopened.evaluate(ids => Object.fromEntries(ids.map(id =>
+          [id, document.getElementById(id).value])), fields);
+        assert.deepEqual(restored, initial);
+        assert.equal(await reopened.locator('#oGoods').textContent(), '$0');
+        assert.deepEqual(errors, []);
+      } finally {
+        await Promise.all([sender.close(), recipient.close()]);
+      }
+    });
     await t.test(lang + ': legacy sparse link keeps defaults', async () => {
       const ctx = await context(viewport);
       try {
