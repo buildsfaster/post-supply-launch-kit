@@ -1111,18 +1111,46 @@ var PS_CONFIG={ratesChecked:"2026-10-23",prodUnit:{"pvc-panel":"0","plywood":"0"
   dutyPreset:{"pvc-panel":null,"plywood":null,"treated-pine-posts":null,"interior-doors":null,"other":null}};
 var CF=["cFobU","cPerCont","cConts","cFrCont","cIns","cDuty","cTax","cBroker","cPort","cInland","cOther","cCur","cSell","cTarget"];
 var CDEF={cFobU:"10",cPerCont:"1000",cConts:"1",cFrCont:"5000",cIns:"1",cDuty:"5",cBroker:"350",cPort:"650",cInland:"450",cOther:"0",cCur:"",cSell:"",cTarget:""};
-function num(id){var v=parseFloat(String($(id).value).replace(/[^0-9.]/g,""));return isFinite(v)?v:0}
+function num(id){
+  var raw=String($(id).value).replace(/[^0-9.,]/g,"");
+  // Accept decimal commas used by Spanish keyboards, preserving U.S. grouped
+  // integers (1,000) and U.S. decimals. A lone ambiguous 1,234 stays grouped.
+  if(/^\d{1,3}(?:\.\d{3})+,\d+$/.test(raw))raw=raw.replace(/\./g,"").replace(",",".");
+  else if(/^\d*,\d+$/.test(raw)&&!/^[1-9]\d{0,2},\d{3}$/.test(raw))raw=raw.replace(",",".");
+  else raw=raw.replace(/,/g,"");
+  var v=parseFloat(raw);return isFinite(v)?v:0;
+}
 function money(v){return (v<0?"-$":"$")+Math.abs(Math.round(v)).toLocaleString("en-US")}
 function money2(v){return (v<0?"-$":"$")+Math.abs(v).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})}
-function tween(id,to,f2){var el=$(id),from=shown[id]===undefined?to:shown[id];shown[id]=to;if(reduced||from===to){el.textContent=f2?money2(to):money(to);return}var t0=performance.now();(function step(now){var p=Math.min(1,(now-t0)/250),e=1-Math.pow(1-p,3),v=from+(to-from)*e;el.textContent=f2?money2(v):money(v);if(p<1)requestAnimationFrame(step)})(t0)}
+var activeTweens={};
+function tween(id,to,f2){
+  var el=$(id),from=shown[id],active=activeTweens[id];
+  function draw(v){shown[id]=v;el.textContent=f2?money2(v):money(v)}
+  if(reduced||from===undefined||from===to){
+    if(active){cancelAnimationFrame(active.frame);delete activeTweens[id]}
+    draw(to);return;
+  }
+  if(active&&active.to===to)return;
+  // Keep at most one frame loop per amount, starting from what is displayed.
+  if(active)cancelAnimationFrame(active.frame);
+  var t0=performance.now(),a={to:to,frame:null};
+  activeTweens[id]=a;
+  function step(now){
+    if(activeTweens[id]!==a)return;
+    var p=Math.max(0,Math.min(1,(now-t0)/250)),e=1-Math.pow(1-p,3);
+    draw(p===1?to:from+(to-from)*e);
+    if(p<1)a.frame=requestAnimationFrame(step);else delete activeTweens[id];
+  }
+  a.frame=requestAnimationFrame(step);
+}
 function destOf(k){return DEST.filter(function(x){return x.k===k})[0]}
 function seg(id,v){var bs=$$(id+" button"),el=$(id);bs.forEach(function(b,i){var on=b.dataset.v===String(v);b.setAttribute("aria-pressed",on);if(on)el.style.setProperty("--i",i)});el.style.setProperty("--n",bs.length)}
 function applyDest(k){var d=destOf(k);$("#cTax").value=d.rate;calcBasis=d.basis;calcTB=d.tb;seg("#cBasis",calcBasis);seg("#cTaxBasis",calcTB)}
 function saveCalc(){var o={d:calcDest,p:calcProd,u:calcUnit,b:calcBasis,tb:calcTB,r:$("#cResell").checked};CF.forEach(function(id){o[id]=$("#"+id).value});set("l","ps.calc",JSON.stringify(o))}
 function initCalc(){var o=null;try{o=JSON.parse(get("l","ps.calc")||"null")}catch(e){}
   var qp=null;try{qp=new URLSearchParams(location.search)}catch(e){}
-  if(qp&&qp.get("dest")&&destOf(qp.get("dest"))){var d0=destOf(qp.get("dest"));o={d:d0.k,p:qp.get("prod")||calcProd,u:qp.get("unit")||"0",b:qp.get("db")||d0.basis,tb:qp.get("tb")||d0.tb,r:qp.get("resell")==="1",cTax:qp.get("tax")||String(d0.rate)};for(var pk in PMAP){if(pk==="tax")continue;var pv=qp.get(pk);o[PMAP[pk]]=pv!==null?pv:(CDEF[PMAP[pk]]||"")}}
-  if(o&&destOf(o.d)){calcDest=o.d;calcUnit=o.u||"0";if(o.p&&PROD_KEYS.indexOf(o.p)>-1)calcProd=o.p;CF.forEach(function(id){if(o[id]!==undefined)$("#"+id).value=o[id]});$("#cTax").value=o.cTax;calcBasis=o.b;calcTB=o.tb;$("#cResell").checked=o.r===true;seg("#cBasis",calcBasis);seg("#cTaxBasis",calcTB)}
+  if(qp&&qp.get("dest")&&destOf(qp.get("dest"))){var d0=destOf(qp.get("dest"));o={d:d0.k,p:qp.get("prod")||calcProd,u:qp.get("unit")||"0",b:qp.get("db")||d0.basis,tb:qp.get("tb")||d0.tb,r:qp.get("resell")==="1",cTax:qp.has("tax")?qp.get("tax"):String(d0.rate)};for(var pk in PMAP){if(pk==="tax")continue;var pv=qp.get(pk);o[PMAP[pk]]=pv!==null?pv:(CDEF[PMAP[pk]]||"")}}
+  if(o&&destOf(o.d)){calcDest=o.d;calcUnit=o.u||"0";if(o.p&&PROD_KEYS.indexOf(o.p)>-1)calcProd=o.p;CF.forEach(function(id){if(o[id]!==undefined)$("#"+id).value=o[id]});$("#cTax").value=o.cTax;calcBasis=(o.b==="FOB"||o.b==="CIF")?o.b:destOf(calcDest).basis;calcTB=(o.tb==="FOB"||o.tb==="CIFD")?o.tb:destOf(calcDest).tb;$("#cResell").checked=o.r===true;seg("#cBasis",calcBasis);seg("#cTaxBasis",calcTB)}
   else{calcDest=(S.dest&&S.dest!=="XX"&&destOf(S.dest))?S.dest:"PR";applyDest(calcDest)}}
 function perU(v){if(v>0&&v<0.01)return "<$0.01";return money2(v)}
 var last={},prevPer=null,deltaT=null;
@@ -1219,7 +1247,7 @@ $("#cResell").addEventListener("change",function(){buzz()});
 $("#cDest").addEventListener("change",function(e){calcDest=e.target.value;track("dest_changed");applyDest(calcDest);if(calcDest==="XX"&&$("#rulesWrap").hidden)$("#rulesBtn").click();calc()});
 $("#cProd").addEventListener("change",function(e){calcProd=e.target.value;var u=PS_CONFIG.prodUnit[calcProd];if(u!==null&&u!==undefined){calcUnit=u}var dp=PS_CONFIG.dutyPreset[calcProd];if(typeof dp==="number")$("#cDuty").value=dp;track("product_changed",{product:calcProd});buzz();calc()});
 
-$("#cReset").addEventListener("click",function(){CF.forEach(function(id){if(CDEF[id]!==undefined)$("#"+id).value=CDEF[id]});$("#cResell").checked=false;applyDest(calcDest);calc()});
+$("#cReset").addEventListener("click",function(){CF.forEach(function(id){$("#"+id).value=id==="cConts"?"1":""});$("#cResell").checked=false;applyDest(calcDest);calc()});
 $("#cCopy").addEventListener("click",function(){var b=this,txt=summaryText(),done=function(){track("breakdown_copied");var s=b.firstElementChild;s.textContent=t("copied");buzz();setTimeout(function(){s.textContent=t("copy")},1600)};
   try{navigator.clipboard.writeText(txt).then(done,function(){fallback()})}catch(e){fallback()}
   function fallback(){var ta=document.createElement("textarea");ta.value=txt;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();try{document.execCommand("copy")}catch(_){}document.body.removeChild(ta);done()}});
@@ -1258,7 +1286,8 @@ $(".calc-in").addEventListener("input",function(){maybeHint();track("calc_first_
 /* Share a link that reopens with these numbers */
 var PMAP={fob:"cFobU",units:"cPerCont",cont:"cConts",fr:"cFrCont",ins:"cIns",duty:"cDuty",tax:"cTax",broker:"cBroker",port:"cPort",inland:"cInland",other:"cOther",cur:"cCur",sell:"cSell",target:"cTarget"};
 function shareURL(){var q=new URLSearchParams();q.set("dest",calcDest);q.set("prod",calcProd);q.set("unit",calcUnit);q.set("db",calcBasis);q.set("tb",calcTB);q.set("resell",$("#cResell").checked?"1":"0");q.set("lang",lang);
-  for(var k in PMAP){var v=$("#"+PMAP[k]).value;if(v!=="")q.set(k,v)}var base=/^https?:/.test(location.protocol)&&location.hostname.indexOf("post.supply")>-1?location.origin+location.pathname:"https://ddp.post.supply/";return base+"?"+q.toString()}
+  // Keep empty values explicit so old defaults only apply when a key is absent.
+  for(var k in PMAP){q.set(k,$("#"+PMAP[k]).value)}var base=/^https?:/.test(location.protocol)&&location.hostname.indexOf("post.supply")>-1?location.origin+location.pathname:"https://ddp.post.supply/";return base+"?"+q.toString()}
 $("#cLink").addEventListener("click",function(){var b=this,txt=shareURL(),done=function(){track("link_copied");var s=b.firstElementChild;s.textContent=t("linkCopied");buzz();setTimeout(function(){s.textContent=t("copyLink")},1600)};
   try{navigator.clipboard.writeText(txt).then(done,fb)}catch(e){fb()}
   function fb(){var ta=document.createElement("textarea");ta.value=txt;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();try{document.execCommand("copy")}catch(_){}document.body.removeChild(ta);done()}});
